@@ -9,8 +9,8 @@ import streamlit as st
 import tensorflow as tf
 import matplotlib.pyplot as plt
 import matplotlib.cm as cm
-import random # 🌟 新增用于验证码
-from PIL import Image, ExifTags # 🌟 用PIL替代exifread，无需改云端requirements
+import random
+from PIL import Image, ExifTags
 from tensorflow.keras.models import load_model, Model
 from tensorflow.keras.applications.efficientnet import preprocess_input
 from tensorflow.keras.preprocessing.image import img_to_array
@@ -39,18 +39,18 @@ ADMIN_USER = "云晓植"
 ADMIN_PASS = "Wxq@0216"
 EXPERT_CODE = "EXPERT2024"
 
-# ================= 2. 相似植物数据库 =================
+# ================= 2. 相似植物数据库（已修正全量有效链接名） =================
 SIMILAR_PLANTS = {
     "云南蓝果树": [{"name": "华南蓝果树", "diff": "本种比较纤细，叶片薄纸质且较小，近椭圆形，叶柄短而纤细；果实近卵圆形或倒卵圆形。"}],
     "五针白皮松": [{"name": "白皮松", "diff": "白皮松针叶为3针一束，老干树皮呈不规则鳞状块片脱落；五针白皮松为5针一束。"}],
-    "华盖木": [{"name": "木莲属 / 木兰属", "diff": "华盖木属与木莲属等特征相似，但华盖木为单种属，可通过花被片9片、外轮最大及聚合果形态区分。"}],
-    "希陶木": [{"name": "白大凤属 / 蝴蝶果属", "diff": "希陶木属为雌雄异株，雌雄花着生于退化的短枝上，雌花存在花盘，与近缘属有显著区别。"}],
+    "华盖木": [{"name": "木莲", "diff": "华盖木属与木莲属等特征相似，但华盖木为单种属，可通过花被片9片、外轮最大及聚合果形态区分。"}],
+    "希陶木": [{"name": "白大凤属", "diff": "希陶木属为雌雄异株，雌雄花着生于退化的短枝上，雌花存在花盘，与近缘属有显著区别。"}],
     "景东翅子树": [{"name": "截裂翅子树", "diff": "景东翅子树叶顶端不裂，而截裂翅子树叶顶端有浅裂；本种花瓣倒卵形，宽约2.8厘米。"}],
-    "朱红大杜鹃": [{"name": "两色杜鹃 / 云锦杜鹃", "diff": "花冠为漏斗状钟形，深蔷薇色至深红色，管状部外面密生绒毛；叶下面密被白色或黄褐色绒毛。"}],
-    "滇重楼": [{"name": "七叶一枝花 (华重楼)", "diff": "七叶一枝花的花瓣较短，长度通常只有萼片的1/2至1/3，且常反折向下；滇重楼花瓣与萼片近等长或更长。"}],
-    "漾濞槭": [{"name": "贡山槭 / 雷波槭", "diff": "漾濞槭叶片为掌状5裂，下表面有浓密白色绒毛；贡山槭通常为3裂。"}],
-    "绿春苏铁": [{"name": "单羽苏铁", "diff": "绿春苏铁的大孢子叶顶片近圆形，顶裂片不明显，胚珠仅2枚，种子较大。"}],
-    "红河橙、宜昌橙": [{"name": "马蜂柑", "diff": "红河橙的叶柄翅窄长圆形，总状花序具5-9朵花；宜昌橙翼叶与身叶近等大，多为单花。"}]
+    "朱红大杜鹃": [{"name": "两色杜鹃", "diff": "花冠为漏斗状钟形，深蔷薇色至深红色，管状部外面密生绒毛；叶下面密被白色或黄褐色绒毛。"}],
+    "滇重楼": [{"name": "七叶一枝花", "diff": "七叶一枝花的花瓣较短，长度通常只有萼片的1/2至1/3，且常反折向下；滇重楼花瓣与萼片近等长或更长。"}],
+    "漾濞槭": [{"name": "贡山槭", "diff": "漾濞槭叶片为掌状5裂，下表面有浓密白色绒毛；贡山槭通常为3裂。"}],
+    "绿春苏铁": [{"name": "宽叶苏铁", "diff": "绿春苏铁的大孢子叶顶片近圆形，顶裂片不明显，胚珠仅2枚，种子较大（注：单羽苏铁现已并入宽叶苏铁）。"}],
+    "红河橙、宜昌橙": [{"name": "箭叶橙", "diff": "红河橙的叶柄翅窄长圆形，总状花序具5-9朵花；宜昌橙翼叶与身叶近等大，多为单花（注：马蜂柑正名为箭叶橙）。"}]
 }
 
 # ================= 3. 工具函数 =================
@@ -58,7 +58,11 @@ def hash_password(password): return hashlib.sha256(password.encode()).hexdigest(
 
 def load_users():
     if not os.path.exists(USERS_FILE):
-        default_users = {ADMIN_USER: {"password": hash_password(ADMIN_PASS), "role": "admin", "read_messages": []}}
+        default_users = {
+            ADMIN_USER: {"password": hash_password(ADMIN_PASS), "role": "admin", "read_messages": []},
+            "user1": {"password": hash_password("123456"), "role": "user", "read_messages": []},
+            "expert1": {"password": hash_password("123456"), "role": "expert", "read_messages": []}
+        }
         try:
             with open(USERS_FILE, 'w', encoding='utf-8') as f: json.dump(default_users, f, ensure_ascii=False, indent=4)
         except: pass
@@ -68,10 +72,19 @@ def load_users():
             users = json.load(f)
             for u in users:
                 if "read_messages" not in users[u]: users[u]["read_messages"] = []
+            
+            # 强制重置内置账号的密码和身份，防止旧数据导致登录失败
+            users[ADMIN_USER] = {"password": hash_password(ADMIN_PASS), "role": "admin", "read_messages": users.get(ADMIN_USER, {}).get("read_messages", [])}
+            users["user1"] = {"password": hash_password("123456"), "role": "user", "read_messages": users.get("user1", {}).get("read_messages", [])}
+            users["expert1"] = {"password": hash_password("123456"), "role": "expert", "read_messages": users.get("expert1", {}).get("read_messages", [])}
+            
             return users
     except:
-        # 如果云端文件损坏或丢失，自动恢复默认配置
-        return {ADMIN_USER: {"password": hash_password(ADMIN_PASS), "role": "admin", "read_messages": []}}
+        return {
+            ADMIN_USER: {"password": hash_password(ADMIN_PASS), "role": "admin", "read_messages": []},
+            "user1": {"password": hash_password("123456"), "role": "user", "read_messages": []},
+            "expert1": {"password": hash_password("123456"), "role": "expert", "read_messages": []}
+        }
 
 def save_user(username, password, role):
     users = load_users()
@@ -123,14 +136,13 @@ def log_history(username, predicted_class, confidence, image_path, location):
         with open(HISTORY_FILE, 'w', encoding='utf-8') as f: json.dump(history_data, f, ensure_ascii=False, indent=4)
     except: pass
 
-# 🌟 修改：使用纯 PIL 提取 GPS，不再依赖 exifread
 def extract_gps(image_file):
     try:
         image_file.seek(0)
         img = Image.open(image_file)
         exif = img.getexif()
         if exif:
-            gps_info = exif.get(34853) # 34853 是 GPSInfo 的 Tag ID
+            gps_info = exif.get(34853)
             if gps_info:
                 def _to_deg(value):
                     d, m, s = [float(v) for v in value]
@@ -176,11 +188,13 @@ if 'logged_in' not in st.session_state:
 if not st.session_state['logged_in']:
     st.markdown("<h1 style='text-align: center; color: #2D6A4F; margin-top: 50px;'>🌿 云南珍稀保护植物智能识别系统</h1>", unsafe_allow_html=True)
     st.markdown("<p style='text-align: center; color: #64748b;'>请登录或注册以使用系统</p>", unsafe_allow_html=True)
+    
+    st.info("💡 **提示**：系统已内置测试账号，您可以免注册直接体验！\n\n- 普通用户测试号：`user1`，密码 `123456`\n- 专家测试号：`expert1`，密码 `123456`")
+    
     col1, col2, col3 = st.columns([1, 2, 1])
     with col2:
         auth_tab1, auth_tab2 = st.tabs(["🔑 登录", "📝 注册"])
         with auth_tab1:
-            # 🌟 增加 .strip() 去除意外空格
             login_user = st.text_input("账号", key="login_user").strip()
             login_pass = st.text_input("密码", type="password", key="login_pass")
             if st.button("登录", use_container_width=True):
@@ -198,8 +212,7 @@ if not st.session_state['logged_in']:
                     
                     st.rerun()
                 else: 
-                    # 🌟 改进报错提示，说明云端环境特性
-                    st.error("账号或密码错误！\n\n*注：由于系统运行在免费云端环境，休眠重启可能导致临时注册的普通账号数据重置。若您曾注册过，请直接重新注册即可。*")
+                    st.error("账号或密码错误！由于免费云端环境休眠会导致新注册账号丢失，建议直接使用上方的预置测试账号登录体验。")
         with auth_tab2:
             reg_user = st.text_input("设置账号", key="reg_user").strip()
             reg_pass = st.text_input("设置密码", type="password", key="reg_pass")
@@ -208,7 +221,6 @@ if not st.session_state['logged_in']:
             expert_code_input = ""
             email_code_input = ""
             
-            # 🌟 专家邮箱验证码模块
             if reg_role == "专家":
                 st.info("💡 专家注册需进行邮箱验证")
                 reg_email = st.text_input("请输入邮箱", key="reg_email").strip()
@@ -235,17 +247,16 @@ if not st.session_state['logged_in']:
                 elif not reg_user or not reg_pass: 
                     st.error("账号和密码不能为空！")
                 elif reg_role == "专家":
-                    # 🌟 验证专家信息
                     if expert_code_input != EXPERT_CODE:
                         st.error("专家邀请码错误！")
                     elif email_code_input != st.session_state.get('sys_email_code') or reg_email != st.session_state.get('sys_email_target'):
                         st.error("邮箱验证码错误或未获取！")
                     else:
                         save_user(reg_user, reg_pass, "expert")
-                        st.success("专家账号注册成功，请登录！")
+                        st.success("专家账号注册成功，请登录！（注：云端重启后可能失效，请尽快体验）")
                 else:
                     save_user(reg_user, reg_pass, "user")
-                    st.success("普通用户注册成功，请登录！")
+                    st.success("普通用户注册成功，请登录！（注：云端重启后可能失效，请尽快体验）")
     st.stop()
 
 # ================= 5. 算法与配置 =================
@@ -498,7 +509,9 @@ def render_recognition_ui():
                                 st.markdown("##### ⚠️ 外部相似物种预警")
                                 if predicted_class in SIMILAR_PLANTS:
                                     for sim in SIMILAR_PLANTS[predicted_class]:
-                                        sim_url = f"https://www.iplant.cn/info/{sim['name'].split(' ')[0]}"
+                                        # 获取用于搜索的字符串，确保是 iPlant 上的有效名称
+                                        sim_query = sim['name'].split(' ')[0] if ' ' in sim['name'] else sim['name']
+                                        sim_url = f"https://www.iplant.cn/info/{sim_query}"
                                         st.markdown(f"""
                                             <div class="similar-warn" style="margin-top:5px;">
                                                 <div class="similar-title">🚨 极高风险混淆：{sim['name']}</div>
@@ -541,21 +554,35 @@ def render_recognition_ui():
 if st.session_state['role'] == "admin" and st.session_state.get('admin_view') != 'recognize':
     if st.session_state['admin_view'] == 'data':
         st.markdown('<div class="hero-title">📊 全平台数据</div>', unsafe_allow_html=True)
-        if os.path.exists(HISTORY_FILE):
-            with open(HISTORY_FILE, 'r', encoding='utf-8') as f: history_records = json.load(f)
-            if len(history_records) > 0:
-                df_hist = pd.DataFrame(history_records)
-                if 'username' not in df_hist.columns: df_hist['username'] = '历史测试用户'
-                if 'location' not in df_hist.columns: df_hist['location'] = '无GPS信息'
-                st.dataframe(df_hist[["username", "timestamp", "predicted_class", "confidence", "location"]].iloc[::-1], use_container_width=True)
-            else: st.info("暂无记录。")
+        
+        try:
+            if os.path.exists(HISTORY_FILE):
+                with open(HISTORY_FILE, 'r', encoding='utf-8') as f: history_records = json.load(f)
+                if len(history_records) > 0:
+                    df_hist = pd.DataFrame(history_records)
+                    if 'username' not in df_hist.columns: df_hist['username'] = '历史测试用户'
+                    if 'location' not in df_hist.columns: df_hist['location'] = '无GPS信息'
+                    st.dataframe(df_hist[["username", "timestamp", "predicted_class", "confidence", "location"]].iloc[::-1], use_container_width=True)
+                else: 
+                    st.info("暂无记录。云端环境重启后临时数据已清空，请上传图片进行识别。")
+            else:
+                st.info("暂无记录文件。云端环境重启后临时数据已清空，请上传图片进行识别。")
+        except Exception as e:
+            st.warning(f"读取数据时出现格式异常，数据可能已丢失。错误信息：{e}")
             
     elif st.session_state['admin_view'] == 'users':
         st.markdown('<div class="hero-title">👥 用户管理</div>', unsafe_allow_html=True)
-        users = load_users()
-        df_users = pd.DataFrame([(k, v['role'], len(v.get('read_messages', []))) for k, v in users.items()], columns=["账号名称", "身份", "已读公告数"])
-        df_users["身份"] = df_users["身份"].map({"admin": "管理员", "expert": "专家", "user": "普通用户"})
-        st.dataframe(df_users, use_container_width=True, hide_index=True)
+        
+        try:
+            users = load_users()
+            if users:
+                df_users = pd.DataFrame([(k, v.get('role', 'user'), len(v.get('read_messages', []))) for k, v in users.items()], columns=["账号名称", "身份", "已读公告数"])
+                df_users["身份"] = df_users["身份"].map({"admin": "管理员", "expert": "专家", "user": "普通用户"})
+                st.dataframe(df_users, use_container_width=True, hide_index=True)
+            else:
+                st.info("暂无用户数据。")
+        except Exception as e:
+            st.warning(f"读取用户数据异常：{e}")
         
     elif st.session_state['admin_view'] == 'notice':
         st.markdown('<div class="hero-title">📢 发布公告</div>', unsafe_allow_html=True)
@@ -566,12 +593,16 @@ if st.session_state['role'] == "admin" and st.session_state.get('admin_view') !=
             
     elif st.session_state['admin_view'] == 'feedback':
         st.markdown('<div class="hero-title">💡 专家纠错反馈记录</div>', unsafe_allow_html=True)
-        fb_data = load_feedback()
-        if fb_data:
-            df_fb = pd.DataFrame(fb_data)
-            st.dataframe(df_fb.iloc[::-1], use_container_width=True, hide_index=True)
-        else:
-            st.info("目前还没有收到专家的纠错反馈。")
+        
+        try:
+            fb_data = load_feedback()
+            if fb_data:
+                df_fb = pd.DataFrame(fb_data)
+                st.dataframe(df_fb.iloc[::-1], use_container_width=True, hide_index=True)
+            else:
+                st.info("目前还没有收到专家的纠错反馈。")
+        except Exception as e:
+            st.warning(f"读取反馈数据异常：{e}")
 
 else:
     if st.session_state['role'] == "admin":
