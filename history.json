@@ -1,0 +1,26 @@
+[
+    {
+        "username": "user1",
+        "timestamp": "2026-11-15 13:29:55",
+        "image_path": "C:\\Users\\ASUS\\论文\\uploads\\20261115132955_0_0D1203C79D0BB10AAE149A445CB1D373.jpg",
+        "predicted_class": "漾濞槭",
+        "confidence": 99.99561309814453,
+        "location": "无GPS信息"
+    },
+    {
+        "username": "expert1",
+        "timestamp": "2026-11-15 13:31:10",
+        "image_path": "C:\\Users\\ASUS\\论文\\uploads\\20261115133110_0_00E295FE1D908961909BC16D9634415E.jpg",
+        "predicted_class": "红河橙、宜昌橙",
+        "confidence": 97.79005432128906,
+        "location": "无GPS信息"
+    },
+    {
+        "username": "expert1",
+        "timestamp": "2026-11-15 13:50:27",
+        "image_path": "C:\\Users\\ASUS\\论文\\uploads\\20261115135027_0_00E295FE1D908961909BC16D9634415E.jpg",
+        "predicted_class": "红河橙、宜昌橙",
+        "confidence": 97.79005432128906,
+        "location": "无GPS信息"
+    }
+]
