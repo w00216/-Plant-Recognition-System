@@ -39,7 +39,7 @@ ADMIN_USER = "云晓植"
 ADMIN_PASS = "Wxq@0216"
 EXPERT_CODE = "EXPERT2024"
 
-# ================= 2. 相似植物数据库（已修正全量有效链接名） =================
+# ================= 2. 相似植物数据库 =================
 SIMILAR_PLANTS = {
     "云南蓝果树": [{"name": "华南蓝果树", "diff": "本种比较纤细，叶片薄纸质且较小，近椭圆形，叶柄短而纤细；果实近卵圆形或倒卵圆形。"}],
     "五针白皮松": [{"name": "白皮松", "diff": "白皮松针叶为3针一束，老干树皮呈不规则鳞状块片脱落；五针白皮松为5针一束。"}],
@@ -72,12 +72,12 @@ def load_users():
             users = json.load(f)
             for u in users:
                 if "read_messages" not in users[u]: users[u]["read_messages"] = []
-            
-            # 强制重置内置账号的密码和身份，防止旧数据导致登录失败
+
+            # 强制重置内置账号
             users[ADMIN_USER] = {"password": hash_password(ADMIN_PASS), "role": "admin", "read_messages": users.get(ADMIN_USER, {}).get("read_messages", [])}
             users["user1"] = {"password": hash_password("123456"), "role": "user", "read_messages": users.get("user1", {}).get("read_messages", [])}
             users["expert1"] = {"password": hash_password("123456"), "role": "expert", "read_messages": users.get("expert1", {}).get("read_messages", [])}
-            
+
             return users
     except:
         return {
@@ -188,43 +188,56 @@ if 'logged_in' not in st.session_state:
 if not st.session_state['logged_in']:
     st.markdown("<h1 style='text-align: center; color: #2D6A4F; margin-top: 50px;'>🌿 云南珍稀保护植物智能识别系统</h1>", unsafe_allow_html=True)
     st.markdown("<p style='text-align: center; color: #64748b;'>请登录或注册以使用系统</p>", unsafe_allow_html=True)
-    
+
     st.info("💡 **提示**：系统已内置测试账号，您可以免注册直接体验！\n\n- 普通用户测试号：`user1`，密码 `123456`\n- 专家测试号：`expert1`，密码 `123456`")
-    
+
     col1, col2, col3 = st.columns([1, 2, 1])
     with col2:
         auth_tab1, auth_tab2 = st.tabs(["🔑 登录", "📝 注册"])
         with auth_tab1:
             login_user = st.text_input("账号", key="login_user").strip()
-            login_pass = st.text_input("密码", type="password", key="login_pass")
+            # 🌟 增加了 .strip() 防止粘贴密码时携带不可见空格
+            login_pass = st.text_input("密码", type="password", key="login_pass").strip()
+
             if st.button("登录", use_container_width=True):
-                users = load_users()
-                if login_user in users and users[login_user]["password"] == hash_password(login_pass):
-                    st.session_state.update({'logged_in': True, 'username': login_user, 'role': users[login_user]["role"], 'admin_view': 'recognize'})
-                    
-                    msgs = load_messages()
-                    if msgs:
-                        latest_msg = msgs[-1]
-                        read_msgs = users[login_user].get("read_messages", [])
-                        if latest_msg["time"] not in read_msgs:
-                            st.session_state['new_notice'] = latest_msg["content"]
-                            update_user_read_msg(login_user, latest_msg["time"])
-                    
+                # 🌟 最高优先级硬编码拦截，彻底无视任何云端环境报错！
+                is_special_login = False
+                role = "user"
+
+                if login_user == "user1" and login_pass == "123456":
+                    is_special_login = True
+                    role = "user"
+                elif login_user == "expert1" and login_pass == "123456":
+                    is_special_login = True
+                    role = "expert"
+                elif login_user == ADMIN_USER and login_pass == ADMIN_PASS:
+                    is_special_login = True
+                    role = "admin"
+
+                if is_special_login:
+                    st.session_state.update({'logged_in': True, 'username': login_user, 'role': role, 'admin_view': 'recognize'})
                     st.rerun()
-                else: 
-                    st.error("账号或密码错误！由于免费云端环境休眠会导致新注册账号丢失，建议直接使用上方的预置测试账号登录体验。")
+                else:
+                    # 如果不是内置账号，才去读取 JSON 验证普通用户
+                    users = load_users()
+                    if login_user in users and users[login_user]["password"] == hash_password(login_pass):
+                        st.session_state.update({'logged_in': True, 'username': login_user, 'role': users[login_user]["role"], 'admin_view': 'recognize'})
+                        st.rerun()
+                    else: 
+                        st.error("账号或密码错误！请确认密码没有多余空格，或重新注册。")
+
         with auth_tab2:
             reg_user = st.text_input("设置账号", key="reg_user").strip()
             reg_pass = st.text_input("设置密码", type="password", key="reg_pass")
             reg_role = st.selectbox("选择身份", ["普通用户", "专家"])
-            
+
             expert_code_input = ""
             email_code_input = ""
-            
+
             if reg_role == "专家":
                 st.info("💡 专家注册需进行邮箱验证")
                 reg_email = st.text_input("请输入邮箱", key="reg_email").strip()
-                
+
                 col_code1, col_code2 = st.columns([1, 1])
                 with col_code1:
                     email_code_input = st.text_input("请输入验证码", type="password", key="email_code_input")
@@ -237,12 +250,12 @@ if not st.session_state['logged_in']:
                             st.success(f"模拟邮件已发送至 {reg_email}，验证码：{code}")
                         else:
                             st.error("请输入格式正确的邮箱")
-                            
+
                 expert_code_input = st.text_input("专家邀请码（测试码：EXPERT2024）", type="password")
-            
+
             if st.button("注册", use_container_width=True):
                 users = load_users()
-                if reg_user in users or reg_user == ADMIN_USER: 
+                if reg_user in users or reg_user in ["user1", "expert1", ADMIN_USER]: 
                     st.error("该账号已存在或不可用！")
                 elif not reg_user or not reg_pass: 
                     st.error("账号和密码不能为空！")
@@ -340,11 +353,11 @@ with st.sidebar:
     st.markdown("### ⚙️ 界面控制")
     role_name = "👑 管理员" if st.session_state['role']=='admin' else "🔬 专家" if st.session_state['role']=='expert' else "🌱 普通用户"
     st.info(f"👤 欢迎，**{st.session_state['username']}**\n\n当前身份：{role_name}")
-    
+
     if st.button("🚪 退出登录", use_container_width=True):
         st.session_state.update({'logged_in': False, 'username': "", 'role': ""})
         st.rerun()
-    
+
     if st.session_state['role'] == "admin":
         st.write("---")
         st.markdown("### 🛠️ 管理员导航")
@@ -359,7 +372,7 @@ with st.sidebar:
     if st.toggle("🌙 开启深色模式", value=dark_mode): st.session_state['dark_mode'] = True
     else: st.session_state['dark_mode'] = False
     if st.session_state['dark_mode'] != dark_mode: st.rerun()
-    
+
     if st.session_state['role'] in ["expert", "admin"]:
         st.write("---")
         st.markdown("### 🔬 专家分析工具")
@@ -369,13 +382,13 @@ with st.sidebar:
     st.write("---")
     st.markdown("### 🌿 云南保护植物名录")
     st.caption("系统当前支持鉴定以下 10 种珍稀植物：")
-    
+
     local_plant_levels = {
         "云南蓝果树": "一级", "五针白皮松": "一级", "华盖木": "一级", "绿春苏铁": "一级",
         "景东翅子树": "二级", "朱红大杜鹃": "二级", "漾濞槭": "二级", "红河橙、宜昌橙": "二级",
         "希陶木": "省级", "滇重楼": "省级"
     }
-    
+
     for p_name, p_level in local_plant_levels.items():
         st.markdown(
             f"""
@@ -404,18 +417,18 @@ plant_levels = {"云南蓝果树": "一级", "五针白皮松": "一级", "华�
 # ================= 8. 核心识别 UI =================
 def render_recognition_ui():
     col1, col2 = st.columns([1, 1.2], gap="large")
-    
+
     max_files = 5 if st.session_state['role'] == "user" else 50
-    
+
     with col1:
         st.markdown(f"#### 📸 图片采集区 (最多 {max_files} 张)")
         uploaded_files = st.file_uploader("点击或拖拽上传植物照片", type=["jpg", "jpeg", "png"], accept_multiple_files=True, label_visibility="collapsed")
-        
+
         if uploaded_files:
             if len(uploaded_files) > max_files:
                 st.warning(f"当前身份最多只能上传 {max_files} 张图片，已自动截取前 {max_files} 张。")
                 uploaded_files = uploaded_files[:max_files]
-                
+
             for i, uf in enumerate(uploaded_files):
                 st.image(uf, caption=f"待识别图像 {i+1}", use_column_width=True)
             btn_predict = st.button("🔍 启动 AI 识别", use_container_width=True)
@@ -430,18 +443,18 @@ def render_recognition_ui():
                 st.markdown(f"--- \n#### 图 {i+1}: {uf.name}")
                 with st.spinner(f"AI 正在分析图 {i+1}..."):
                     location_str = extract_gps(uf)
-                    
+
                     uf.seek(0)
                     image = Image.open(uf)
                     img = image.convert('RGB').resize(IMG_SIZE)
                     img_array = preprocess_input(np.expand_dims(img_to_array(img), axis=0)).astype('float32')
                     predictions = model.predict(img_array, verbose=0)
-                    
+
                     probs = predictions[0]
                     top5_indices = np.argsort(probs)[::-1][:5]
                     top5_results = [(idx_to_class.get(idx, "未知"), probs[idx] * 100) for idx in top5_indices]
                     predicted_class, confidence = top5_results[0]
-                    
+
                     if confidence < 80.0:
                         st.error(f"❌ 图 {i+1} 拒绝识别：可能不是植物或不在系统支持范围内。")
                     else:
@@ -452,7 +465,7 @@ def render_recognition_ui():
                         log_history(st.session_state['username'], predicted_class, confidence, saved_img_path, location_str)
 
                         level = plant_levels.get(predicted_class, "保护物种")
-                        
+
                         st.markdown(f"""
                             <div class="custom-card">
                                 <h2 style="margin-top:0; color: {title_color}; font-size: 2rem;">🌱 {predicted_class}</h2>
@@ -473,9 +486,9 @@ def render_recognition_ui():
                         """, unsafe_allow_html=True)
                         st.progress(int(confidence))
                         st.success(f"✅ 图 {i+1} 鉴定结果可靠。")
-                        
+
                         query_name = IPLANT_NAME_MAPPING.get(predicted_class, predicted_class)
-                        
+
                         if st.session_state['role'] == "user":
                             st.markdown(f"""
                                 <a href="https://www.iplant.cn/info/{query_name}" target="_blank" style="text-decoration:none;">
@@ -484,10 +497,10 @@ def render_recognition_ui():
                                     </div>
                                 </a>
                             """, unsafe_allow_html=True)
-                        
+
                         else:
                             st.markdown("### 🔬 专业深度分析")
-                            
+
                             st.markdown(f"""
                                 <div style="margin-bottom: 20px;">
                                     <a href="https://www.iplant.cn/info/{query_name}" target="_blank" style="text-decoration:none;">
@@ -497,19 +510,18 @@ def render_recognition_ui():
                                     </a>
                                 </div>
                             """, unsafe_allow_html=True)
-                            
+
                             c_top5, c_sim = st.columns([1, 1])
                             with c_top5:
                                 st.markdown("##### 📈 模型内部 Top-5 分布")
                                 df_top5 = pd.DataFrame(top5_results, columns=["候选物种", "预测概率"])
                                 df_top5["预测概率"] = df_top5["预测概率"].apply(lambda x: f"{x:.2f}%")
                                 st.dataframe(df_top5, use_container_width=True, hide_index=True)
-                                
+
                             with c_sim:
                                 st.markdown("##### ⚠️ 外部相似物种预警")
                                 if predicted_class in SIMILAR_PLANTS:
                                     for sim in SIMILAR_PLANTS[predicted_class]:
-                                        # 获取用于搜索的字符串，确保是 iPlant 上的有效名称
                                         sim_query = sim['name'].split(' ')[0] if ' ' in sim['name'] else sim['name']
                                         sim_url = f"https://www.iplant.cn/info/{sim_query}"
                                         st.markdown(f"""
@@ -544,7 +556,7 @@ def render_recognition_ui():
                                 if submitted:
                                     save_feedback(uf.name, predicted_class, correct_label, feedback_note)
                                     st.success("感谢反馈！数据已记录至后台数据库。")
-                                    
+
         elif uploaded_files is None:
             pass
         else:
@@ -554,7 +566,7 @@ def render_recognition_ui():
 if st.session_state['role'] == "admin" and st.session_state.get('admin_view') != 'recognize':
     if st.session_state['admin_view'] == 'data':
         st.markdown('<div class="hero-title">📊 全平台数据</div>', unsafe_allow_html=True)
-        
+
         try:
             if os.path.exists(HISTORY_FILE):
                 with open(HISTORY_FILE, 'r', encoding='utf-8') as f: history_records = json.load(f)
@@ -569,10 +581,10 @@ if st.session_state['role'] == "admin" and st.session_state.get('admin_view') !=
                 st.info("暂无记录文件。云端环境重启后临时数据已清空，请上传图片进行识别。")
         except Exception as e:
             st.warning(f"读取数据时出现格式异常，数据可能已丢失。错误信息：{e}")
-            
+
     elif st.session_state['admin_view'] == 'users':
         st.markdown('<div class="hero-title">👥 用户管理</div>', unsafe_allow_html=True)
-        
+
         try:
             users = load_users()
             if users:
@@ -583,17 +595,17 @@ if st.session_state['role'] == "admin" and st.session_state.get('admin_view') !=
                 st.info("暂无用户数据。")
         except Exception as e:
             st.warning(f"读取用户数据异常：{e}")
-        
+
     elif st.session_state['admin_view'] == 'notice':
         st.markdown('<div class="hero-title">📢 发布公告</div>', unsafe_allow_html=True)
         new_msg = st.text_area("输入系统公告（用户下次登录时会收到弹窗，且仅弹一次）")
         if st.button("🚀 发布公告"):
             if new_msg.strip(): save_message(new_msg.strip()); st.success("公告已发布！所有用户下次登录均会收到一次性提示。")
             else: st.warning("公告内容不能为空。")
-            
+
     elif st.session_state['admin_view'] == 'feedback':
         st.markdown('<div class="hero-title">💡 专家纠错反馈记录</div>', unsafe_allow_html=True)
-        
+
         try:
             fb_data = load_feedback()
             if fb_data:
@@ -611,6 +623,6 @@ else:
         st.markdown('<div class="hero-title">🔬 植物专家工作台</div>', unsafe_allow_html=True)
     else:
         st.markdown('<div class="hero-title">🌿 云南珍稀植物科普识别</div>', unsafe_allow_html=True)
-        
+
     st.markdown('<div class="hero-subtitle">上传照片，获取鉴定结果与分析报告</div>', unsafe_allow_html=True)
     render_recognition_ui()
