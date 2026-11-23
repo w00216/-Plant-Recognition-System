@@ -4,4 +4,4 @@ pillow
 pandas
 numpy
 matplotlib
-supabase
+supabase>=2.0.0
