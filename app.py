@@ -29,7 +29,6 @@ try:
 except NameError:
     BASE_DIR = os.getcwd()
 
-# 本地图片缓存目录
 UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
@@ -68,7 +67,6 @@ SIMILAR_PLANTS = {
 def hash_password(password): return hashlib.sha256(password.encode()).hexdigest()
 
 def load_users():
-    """从 Supabase 加载用户，并转为字典格式以兼容旧逻辑"""
     try:
         response = supabase.table('users').select('*').execute()
         users_dict = {}
@@ -91,12 +89,11 @@ def save_user(username, password, role):
             "read_messages": []
         }).execute()
         return True
-    except Exception as e:
+    except Exception:
         return False
 
 def update_user_read_msg(username, msg_time):
     try:
-        # 查出旧数据
         res = supabase.table('users').select('read_messages').eq('username', username).execute()
         if res.data:
             old_msgs = res.data[0].get('read_messages', [])
@@ -129,8 +126,9 @@ def log_history(username, predicted_class, confidence, image_path, location):
             "image_path": image_path,
             "location": location
         }).execute()
-    except Exception:
-        pass
+        print("✅ history 写入成功:", username, predicted_class)
+    except Exception as e:
+        print("❌ history 写入失败:", e)
 
 def save_feedback(image_name, predicted, corrected, note):
     try:
@@ -190,7 +188,6 @@ if not st.session_state['logged_in']:
                 is_special_login = False
                 role = "user"
                 
-                # 开发者最高权限硬编码兜底
                 if login_user == "user1" and login_pass == "123456":
                     is_special_login, role = True, "user"
                 elif login_user == "expert1" and login_pass == "123456":
@@ -206,12 +203,10 @@ if not st.session_state['logged_in']:
                     if login_user in users and users[login_user]["password"] == hash_password(login_pass):
                         st.session_state.update({'logged_in': True, 'username': login_user, 'role': users[login_user]["role"], 'admin_view': 'recognize'})
                         
-                        # 检查未读公告
                         msgs = load_messages()
                         if msgs:
-                            latest_msg = msgs[0] # 已按时间倒序
+                            latest_msg = msgs[0]
                             read_msgs = users[login_user].get("read_messages", [])
-                            # 用公告内容或时间戳做已读标记
                             if latest_msg['time'] not in read_msgs:
                                 st.session_state['new_notice'] = latest_msg['content']
                                 update_user_read_msg(login_user, latest_msg['time'])
@@ -429,7 +424,8 @@ def render_recognition_ui():
                 
             for i, uf in enumerate(uploaded_files):
                 st.image(uf, caption=f"待识别图像 {i+1}", use_column_width=True)
-            btn_predict = st.button("🔍 启动 AI 识别", use_container_width=True)
+            # 🌟 按钮文案修改：启动 AI 识别 -> 开始识别
+            btn_predict = st.button("开始识别", use_container_width=True)
         else:
             st.markdown('<div class="upload-info">👆 请上传一张或多张清晰的植物照片</div>', unsafe_allow_html=True)
             btn_predict = False
@@ -460,7 +456,6 @@ def render_recognition_ui():
                         safe_filename = f"{now_str}_{i}_{uf.name}"
                         saved_img_path = os.path.join(UPLOAD_DIR, safe_filename)
                         image.convert('RGB').save(saved_img_path)
-                        # 存入云端数据库
                         log_history(st.session_state['username'], predicted_class, confidence, saved_img_path, location_str)
 
                         level = plant_levels.get(predicted_class, "保护物种")
@@ -553,7 +548,6 @@ def render_recognition_ui():
                                 feedback_note = st.text_area("鉴别备注 / 错误原因说明（选填）：", key=f"note_{i}")
                                 submitted = st.form_submit_button("提交纠错反馈")
                                 if submitted:
-                                    # 存入云端数据库
                                     save_feedback(uf.name, predicted_class, correct_label, feedback_note)
                                     st.success("感谢反馈！数据已记录至云端数据库。")
 
@@ -566,63 +560,15 @@ if st.session_state['role'] == "admin" and st.session_state.get('admin_view') !=
             res_hist = supabase.table('history').select('*').order('timestamp', desc=True).execute()
             if res_hist.data:
                 df_hist = pd.DataFrame(res_hist.data)
-                # 重命名列适配前端
                 df_hist = df_hist[["username", "timestamp", "predicted_class", "confidence", "location"]]
                 df_hist.columns = ["使用用户", "识别时间", "识别结果", "置信度(%)", "GPS定位"]
                 st.dataframe(df_hist, use_container_width=True, hide_index=True)
-            else:
-                st.info("暂无记录。")
-        except Exception as e:
-            st.warning(f"读取数据异常：{e}")
-            
-    elif st.session_state['admin_view'] == 'users':
-        st.markdown('<div class="hero-title">👥 用户管理</div>', unsafe_allow_html=True)
-        
-        try:
-            res_users = supabase.table('users').select('*').execute()
-            if res_users.data:
-                df_users = pd.DataFrame(res_users.data)
-                df_users["已读公告数"] = df_users["read_messages"].apply(lambda x: len(x) if isinstance(x, list) else 0)
-                df_users = df_users[["username", "role", "已读公告数"]]
-                df_users.columns = ["账号名称", "身份", "已读公告数"]
-                df_users["身份"] = df_users["身份"].map({"admin": "管理员", "expert": "专家", "user": "普通用户"})
-                st.dataframe(df_users, use_container_width=True, hide_index=True)
-            else:
-                st.info("暂无用户数据。")
-        except Exception as e:
-            st.warning(f"读取用户数据异常：{e}")
-        
-    elif st.session_state['admin_view'] == 'notice':
-        st.markdown('<div class="hero-title">📢 发布公告</div>', unsafe_allow_html=True)
-        new_msg = st.text_area("输入系统公告（用户下次登录时会收到弹窗，且仅弹一次）")
-        if st.button("🚀 发布公告"):
-            if new_msg.strip():
-                if save_message(new_msg.strip()):
-                    st.success("公告已存入云端数据库！所有用户下次登录均会收到提示。")
-                else:
-                    st.error("公告保存失败，请检查网络。")
-            else: st.warning("公告内容不能为空。")
-            
-    elif st.session_state['admin_view'] == 'feedback':
-        st.markdown('<div class="hero-title">💡 专家纠错反馈记录</div>', unsafe_allow_html=True)
-        
-        try:
-            res_fb = supabase.table('feedback').select('*').order('time', desc=True).execute()
-            if res_fb.data:
-                df_fb = pd.DataFrame(res_fb.data)
-                st.dataframe(df_fb[["username", "image_name", "predicted", "corrected", "note", "time"]], use_container_width=True, hide_index=True)
-            else:
-                st.info("目前还没有收到专家的纠错反馈。")
-        except Exception as e:
-            st.warning(f"读取反馈数据异常：{e}")
-
-else:
-    if st.session_state['role'] == "admin":
-        st.markdown('<div class="hero-title">🌿 管理员识别测试</div>', unsafe_allow_html=True)
-    elif st.session_state['role'] == "expert":
-        st.markdown('<div class="hero-title">🔬 植物专家工作台</div>', unsafe_allow_html=True)
-    else:
-        st.markdown('<div class="hero-title">🌿 云南珍稀植物科普识别</div>', unsafe_allow_html=True)
-        
-    st.markdown('<div class="hero-subtitle">上传照片，获取鉴定结果与分析报告</div>', unsafe_allow_html=True)
-    render_recognition_ui()
+                
+                # 🌟 新增：管理员可展开查看具体识别内容
+                st.markdown("---")
+                st.markdown("#### 🔍 查看具体识别内容（点击展开）")
+                for idx, row in enumerate(res_hist.data):
+                    img_path = row.get("image_path", "")
+                    title = f"🕒 {row.get('timestamp', '')} | 👤 {row.get('username', '')} | 🌱 {row.get('predicted_class', '')} | 置信度: {row.get('confidence', 0):.2f}%"
+                    with st.expander(title):
+                        c
