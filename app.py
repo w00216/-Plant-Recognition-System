@@ -126,9 +126,8 @@ def log_history(username, predicted_class, confidence, image_path, location):
             "image_path": image_path,
             "location": location
         }).execute()
-        print("✅ history 写入成功:", username, predicted_class)
-    except Exception as e:
-        print("❌ history 写入失败:", e)
+    except Exception:
+        pass
 
 def save_feedback(image_name, predicted, corrected, note):
     try:
@@ -424,7 +423,7 @@ def render_recognition_ui():
                 
             for i, uf in enumerate(uploaded_files):
                 st.image(uf, caption=f"待识别图像 {i+1}", use_column_width=True)
-            # 🌟 按钮文案修改：启动 AI 识别 -> 开始识别
+            # 🌟 按钮已改为：开始识别
             btn_predict = st.button("开始识别", use_container_width=True)
         else:
             st.markdown('<div class="upload-info">👆 请上传一张或多张清晰的植物照片</div>', unsafe_allow_html=True)
@@ -564,11 +563,33 @@ if st.session_state['role'] == "admin" and st.session_state.get('admin_view') !=
                 df_hist.columns = ["使用用户", "识别时间", "识别结果", "置信度(%)", "GPS定位"]
                 st.dataframe(df_hist, use_container_width=True, hide_index=True)
                 
-                # 🌟 新增：管理员可展开查看具体识别内容
+                # 🌟 管理员展开查看具体识别内容
                 st.markdown("---")
                 st.markdown("#### 🔍 查看具体识别内容（点击展开）")
-                for idx, row in enumerate(res_hist.data):
+                for row in res_hist.data:
                     img_path = row.get("image_path", "")
                     title = f"🕒 {row.get('timestamp', '')} | 👤 {row.get('username', '')} | 🌱 {row.get('predicted_class', '')} | 置信度: {row.get('confidence', 0):.2f}%"
                     with st.expander(title):
-                        c
+                        c1, c2 = st.columns([1, 1.2], gap="large")
+                        with c1:
+                            if img_path and os.path.exists(img_path):
+                                st.image(img_path, caption="识别图片", use_column_width=True)
+                            else:
+                                st.warning("本地图片已丢失或不在云端临时存储中。")
+                        with c2:
+                            st.markdown(f"""
+                                <div class="custom-card">
+                                    <h3 style="margin-top:0; color: {title_color};">🌱 {row.get('predicted_class', '')}</h3>
+                                    <p><b>使用用户：</b>{row.get('username', '')}</p>
+                                    <p><b>识别时间：</b>{row.get('timestamp', '')}</p>
+                                    <p><b>置信度：</b>{row.get('confidence', 0):.2f}%</p>
+                                    <p><b>GPS定位：</b>{row.get('location', '无GPS信息')}</p>
+                                </div>
+                            """, unsafe_allow_html=True)
+            else:
+                st.info("暂无记录。")
+        except Exception as e:
+            st.warning(f"读取数据异常：{e}")
+            
+    elif st.session_state['admin_view'] == 'users':
+        st.markdown('<div class="hero-title
