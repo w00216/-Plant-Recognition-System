@@ -1,3 +1,4 @@
+
 # -*- coding: utf-8 -*-
 import os
 import json
@@ -339,7 +340,6 @@ st.markdown(theme_css, unsafe_allow_html=True)
 if 'new_notice' in st.session_state:
     st.toast(f"📢 系统最新公告: {st.session_state['new_notice']}", icon="📢")
     del st.session_state['new_notice']
-
 # ================= 7. 侧边栏 =================
 with st.sidebar:
     st.markdown("### ⚙️ 界面控制")
@@ -423,7 +423,7 @@ def render_recognition_ui():
                 
             for i, uf in enumerate(uploaded_files):
                 st.image(uf, caption=f"待识别图像 {i+1}", use_column_width=True)
-            # 🌟 按钮文案：开始识别
+            # 🌟 按钮文案已改为：开始识别
             btn_predict = st.button("开始识别", use_container_width=True)
         else:
             st.markdown('<div class="upload-info">👆 请上传一张或多张清晰的植物照片</div>', unsafe_allow_html=True)
@@ -549,7 +549,6 @@ def render_recognition_ui():
                                 if submitted:
                                     save_feedback(uf.name, predicted_class, correct_label, feedback_note)
                                     st.success("感谢反馈！数据已记录至云端数据库。")
-
 # ================= 10. 路由渲染主画面 =================
 if st.session_state['role'] == "admin" and st.session_state.get('admin_view') != 'recognize':
     if st.session_state['admin_view'] == 'data':
@@ -563,6 +562,7 @@ if st.session_state['role'] == "admin" and st.session_state.get('admin_view') !=
                 df_hist.columns = ["使用用户", "识别时间", "识别结果", "置信度(%)", "GPS定位"]
                 st.dataframe(df_hist, use_container_width=True, hide_index=True)
                 
+                # 🌟 管理员可展开查看具体识别内容
                 st.markdown("---")
                 st.markdown("#### 🔍 查看具体识别内容（点击展开）")
                 for row in res_hist.data:
@@ -592,3 +592,52 @@ if st.session_state['role'] == "admin" and st.session_state.get('admin_view') !=
             
     elif st.session_state['admin_view'] == 'users':
         st.markdown('<div class="hero-title">👥 用户管理</div>', unsafe_allow_html=True)
+        
+        try:
+            res_users = supabase.table('users').select('*').execute()
+            if res_users.data:
+                df_users = pd.DataFrame(res_users.data)
+                df_users["已读公告数"] = df_users["read_messages"].apply(lambda x: len(x) if isinstance(x, list) else 0)
+                df_users = df_users[["username", "role", "已读公告数"]]
+                df_users.columns = ["账号名称", "身份", "已读公告数"]
+                df_users["身份"] = df_users["身份"].map({"admin": "管理员", "expert": "专家", "user": "普通用户"})
+                st.dataframe(df_users, use_container_width=True, hide_index=True)
+            else:
+                st.info("暂无用户数据。")
+        except Exception as e:
+            st.warning(f"读取用户数据异常：{e}")
+        
+    elif st.session_state['admin_view'] == 'notice':
+        st.markdown('<div class="hero-title">📢 发布公告</div>', unsafe_allow_html=True)
+        new_msg = st.text_area("输入系统公告（用户下次登录时会收到弹窗，且仅弹一次）")
+        if st.button("🚀 发布公告"):
+            if new_msg.strip():
+                if save_message(new_msg.strip()):
+                    st.success("公告已存入云端数据库！所有用户下次登录均会收到提示。")
+                else:
+                    st.error("公告保存失败，请检查网络。")
+            else: st.warning("公告内容不能为空。")
+            
+    elif st.session_state['admin_view'] == 'feedback':
+        st.markdown('<div class="hero-title">💡 专家纠错反馈记录</div>', unsafe_allow_html=True)
+        
+        try:
+            res_fb = supabase.table('feedback').select('*').order('time', desc=True).execute()
+            if res_fb.data:
+                df_fb = pd.DataFrame(res_fb.data)
+                st.dataframe(df_fb[["username", "image_name", "predicted", "corrected", "note", "time"]], use_container_width=True, hide_index=True)
+            else:
+                st.info("目前还没有收到专家的纠错反馈。")
+        except Exception as e:
+            st.warning(f"读取反馈数据异常：{e}")
+
+else:
+    if st.session_state['role'] == "admin":
+        st.markdown('<div class="hero-title">🌿 管理员识别测试</div>', unsafe_allow_html=True)
+    elif st.session_state['role'] == "expert":
+        st.markdown('<div class="hero-title">🔬 植物专家工作台</div>', unsafe_allow_html=True)
+    else:
+        st.markdown('<div class="hero-title">🌿 云南珍稀植物科普识别</div>', unsafe_allow_html=True)
+        
+    st.markdown('<div class="hero-subtitle">上传照片，获取鉴定结果与分析报告</div>', unsafe_allow_html=True)
+    render_recognition_ui()
