@@ -423,7 +423,7 @@ def render_recognition_ui():
                 
             for i, uf in enumerate(uploaded_files):
                 st.image(uf, caption=f"待识别图像 {i+1}", use_column_width=True)
-            # 🌟 按钮已改为：开始识别
+            # 🌟 按钮文案：开始识别
             btn_predict = st.button("开始识别", use_container_width=True)
         else:
             st.markdown('<div class="upload-info">👆 请上传一张或多张清晰的植物照片</div>', unsafe_allow_html=True)
@@ -563,7 +563,6 @@ if st.session_state['role'] == "admin" and st.session_state.get('admin_view') !=
                 df_hist.columns = ["使用用户", "识别时间", "识别结果", "置信度(%)", "GPS定位"]
                 st.dataframe(df_hist, use_container_width=True, hide_index=True)
                 
-                # 🌟 管理员展开查看具体识别内容
                 st.markdown("---")
                 st.markdown("#### 🔍 查看具体识别内容（点击展开）")
                 for row in res_hist.data:
@@ -592,4 +591,4 @@ if st.session_state['role'] == "admin" and st.session_state.get('admin_view') !=
             st.warning(f"读取数据异常：{e}")
             
     elif st.session_state['admin_view'] == 'users':
-        st.markdown('<div class="hero-title
+        st.markdown('<div class="hero-title">👥 用户管理</div>', unsafe_allow_html=True)
