@@ -32,7 +32,6 @@ except NameError:
 UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
-# ⭐ 管理员账号硬编码（最高优先级）
 ADMIN_USER = "云晓植"
 ADMIN_PASS = "Wxq@0216"
 EXPERT_CODE = "EXPERT2024"
@@ -185,7 +184,7 @@ if not st.session_state['logged_in']:
             login_pass = st.text_input("密码", type="password", key="login_pass").strip()
             
             if st.button("登录", use_container_width=True):
-                # ⭐ 强制硬编码管理员验证（最高优先级，绝对无法被覆盖）
+                # 1. 最高优先级硬编码管理员/内置测试账号
                 if login_user == ADMIN_USER and login_pass == ADMIN_PASS:
                     st.session_state.update({'logged_in': True, 'username': login_user, 'role': 'admin', 'admin_view': 'recognize'})
                     st.rerun()
@@ -196,19 +195,30 @@ if not st.session_state['logged_in']:
                     st.session_state.update({'logged_in': True, 'username': login_user, 'role': 'user', 'admin_view': 'recognize'})
                     st.rerun()
                 else:
+                    # 2. 数据库账号验证（兼容哈希与明文旧账号）
                     users = load_users()
-                    if login_user in users and users[login_user]["password"] == hash_password(login_pass):
-                        st.session_state.update({'logged_in': True, 'username': login_user, 'role': users[login_user]["role"], 'admin_view': 'recognize'})
-                        
-                        msgs = load_messages()
-                        if msgs:
-                            latest_msg = msgs[0]
-                            read_msgs = users[login_user].get("read_messages", [])
-                            if latest_msg['time'] not in read_msgs:
-                                st.session_state['new_notice'] = latest_msg['content']
-                                update_user_read_msg(login_user, latest_msg['time'])
-                        st.rerun()
-                    else: 
+                    if login_user in users:
+                        stored_pw = users[login_user]["password"]
+                        if stored_pw == hash_password(login_pass) or stored_pw == login_pass:
+                            # 若为明文，自动升级为哈希
+                            if stored_pw == login_pass:
+                                try:
+                                    supabase.table('users').update({"password": hash_password(login_pass)}).eq('username', login_user).execute()
+                                except Exception:
+                                    pass
+                            st.session_state.update({'logged_in': True, 'username': login_user, 'role': users[login_user]["role"], 'admin_view': 'recognize'})
+                            
+                            msgs = load_messages()
+                            if msgs:
+                                latest_msg = msgs[0]
+                                read_msgs = users[login_user].get("read_messages", [])
+                                if latest_msg['time'] not in read_msgs:
+                                    st.session_state['new_notice'] = latest_msg['content']
+                                    update_user_read_msg(login_user, latest_msg['time'])
+                            st.rerun()
+                        else:
+                            st.error("账号或密码错误！请检查密码或重新注册。")
+                    else:
                         st.error("账号或密码错误！请检查密码或重新注册。")
 
         with auth_tab2:
@@ -390,7 +400,6 @@ with st.sidebar:
         )
 
 # ================= 8. 加载模型 =================
-# ⭐ 注意：这里默认加载 plant_model.h5。若要切换 model2，请确保文件名一致或修改此处
 MODEL_PATH = os.path.join(BASE_DIR, "plant_model.h5")
 IMG_SIZE = (224, 224)
 IPLANT_NAME_MAPPING = {"红河橙、宜昌橙": "宜昌橙"}
@@ -421,7 +430,7 @@ def render_recognition_ui():
                 
             for i, uf in enumerate(uploaded_files):
                 st.image(uf, caption=f"待识别图像 {i+1}", use_column_width=True)
-            # ⭐ 按钮文案已改为：开始识别
+            # ⭐ 按钮文字已统一改为：开始识别
             btn_predict = st.button("开始识别", use_container_width=True)
         else:
             st.markdown('<div class="upload-info">👆 请上传一张或多张清晰的植物照片</div>', unsafe_allow_html=True)
