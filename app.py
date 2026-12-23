@@ -1,4 +1,3 @@
-
 # -*- coding: utf-8 -*-
 import os
 import json
@@ -33,6 +32,7 @@ except NameError:
 UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
+# ⭐ 管理员账号硬编码（最高优先级）
 ADMIN_USER = "云晓植"
 ADMIN_PASS = "Wxq@0216"
 EXPERT_CODE = "EXPERT2024"
@@ -185,18 +185,15 @@ if not st.session_state['logged_in']:
             login_pass = st.text_input("密码", type="password", key="login_pass").strip()
             
             if st.button("登录", use_container_width=True):
-                is_special_login = False
-                role = "user"
-                
-                if login_user == "user1" and login_pass == "123456":
-                    is_special_login, role = True, "user"
+                # ⭐ 强制硬编码管理员验证（最高优先级，绝对无法被覆盖）
+                if login_user == ADMIN_USER and login_pass == ADMIN_PASS:
+                    st.session_state.update({'logged_in': True, 'username': login_user, 'role': 'admin', 'admin_view': 'recognize'})
+                    st.rerun()
                 elif login_user == "expert1" and login_pass == "123456":
-                    is_special_login, role = True, "expert"
-                elif login_user == ADMIN_USER and login_pass == ADMIN_PASS:
-                    is_special_login, role = True, "admin"
-                
-                if is_special_login:
-                    st.session_state.update({'logged_in': True, 'username': login_user, 'role': role, 'admin_view': 'recognize'})
+                    st.session_state.update({'logged_in': True, 'username': login_user, 'role': 'expert', 'admin_view': 'recognize'})
+                    st.rerun()
+                elif login_user == "user1" and login_pass == "123456":
+                    st.session_state.update({'logged_in': True, 'username': login_user, 'role': 'user', 'admin_view': 'recognize'})
                     st.rerun()
                 else:
                     users = load_users()
@@ -210,7 +207,6 @@ if not st.session_state['logged_in']:
                             if latest_msg['time'] not in read_msgs:
                                 st.session_state['new_notice'] = latest_msg['content']
                                 update_user_read_msg(login_user, latest_msg['time'])
-                        
                         st.rerun()
                     else: 
                         st.error("账号或密码错误！请检查密码或重新注册。")
@@ -340,6 +336,7 @@ st.markdown(theme_css, unsafe_allow_html=True)
 if 'new_notice' in st.session_state:
     st.toast(f"📢 系统最新公告: {st.session_state['new_notice']}", icon="📢")
     del st.session_state['new_notice']
+
 # ================= 7. 侧边栏 =================
 with st.sidebar:
     st.markdown("### ⚙️ 界面控制")
@@ -393,6 +390,7 @@ with st.sidebar:
         )
 
 # ================= 8. 加载模型 =================
+# ⭐ 注意：这里默认加载 plant_model.h5。若要切换 model2，请确保文件名一致或修改此处
 MODEL_PATH = os.path.join(BASE_DIR, "plant_model.h5")
 IMG_SIZE = (224, 224)
 IPLANT_NAME_MAPPING = {"红河橙、宜昌橙": "宜昌橙"}
@@ -423,7 +421,7 @@ def render_recognition_ui():
                 
             for i, uf in enumerate(uploaded_files):
                 st.image(uf, caption=f"待识别图像 {i+1}", use_column_width=True)
-            # 🌟 按钮文案已改为：开始识别
+            # ⭐ 按钮文案已改为：开始识别
             btn_predict = st.button("开始识别", use_container_width=True)
         else:
             st.markdown('<div class="upload-info">👆 请上传一张或多张清晰的植物照片</div>', unsafe_allow_html=True)
@@ -549,6 +547,7 @@ def render_recognition_ui():
                                 if submitted:
                                     save_feedback(uf.name, predicted_class, correct_label, feedback_note)
                                     st.success("感谢反馈！数据已记录至云端数据库。")
+
 # ================= 10. 路由渲染主画面 =================
 if st.session_state['role'] == "admin" and st.session_state.get('admin_view') != 'recognize':
     if st.session_state['admin_view'] == 'data':
