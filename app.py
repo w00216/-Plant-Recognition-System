@@ -1,3 +1,4 @@
+%%writefile app.py
 # -*- coding: utf-8 -*-
 import os
 import json
@@ -183,47 +184,42 @@ if not st.session_state['logged_in']:
             login_user = st.text_input("账号", key="login_user").strip()
             login_pass = st.text_input("密码", type="password", key="login_pass").strip()
             
-           if st.button("登录", use_container_width=True):
-    # 强制管理员登录，不依赖任何数据库/缓存/空格
-    if login_user == ADMIN_USER and login_pass == ADMIN_PASS:
-        st.session_state.update({
-            'logged_in': True,
-            'username': ADMIN_USER,
-            'role': 'admin',
-            'admin_view': 'recognize'
-        })
-        st.rerun()
-
-    # 兼容测试账号
-    elif login_user == "user1" and login_pass == "123456":
-        st.session_state.update({'logged_in': True, 'username': 'user1', 'role': 'user', 'admin_view': 'recognize'})
-        st.rerun()
-    elif login_user == "expert1" and login_pass == "123456":
-        st.session_state.update({'logged_in': True, 'username': 'expert1', 'role': 'expert', 'admin_view': 'recognize'})
-        st.rerun()
-
-    else:
-        users = load_users()
-        if login_user in users:
-            stored_pw = users[login_user]["password"]
-            # 同时兼容哈希和明文旧账号
-            if stored_pw == hash_password(login_pass) or stored_pw == login_pass:
-                if stored_pw == login_pass:
-                    try:
-                        supabase.table('users').update({"password": hash_password(login_pass)}).eq('username', login_user).execute()
-                    except Exception:
-                        pass
-                st.session_state.update({
-                    'logged_in': True,
-                    'username': login_user,
-                    'role': users[login_user]["role"],
-                    'admin_view': 'recognize'
-                })
-                st.rerun()
-            else:
-                st.error("账号或密码错误！请检查密码或重新注册。")
-        else:
-            st.error("账号或密码错误！请检查密码或重新注册。")
+            if st.button("登录", use_container_width=True):
+                # 1. 最高优先级硬编码管理员/内置测试账号
+                if login_user == ADMIN_USER and login_pass == ADMIN_PASS:
+                    st.session_state.update({'logged_in': True, 'username': login_user, 'role': 'admin', 'admin_view': 'recognize'})
+                    st.rerun()
+                elif login_user == "expert1" and login_pass == "123456":
+                    st.session_state.update({'logged_in': True, 'username': login_user, 'role': 'expert', 'admin_view': 'recognize'})
+                    st.rerun()
+                elif login_user == "user1" and login_pass == "123456":
+                    st.session_state.update({'logged_in': True, 'username': login_user, 'role': 'user', 'admin_view': 'recognize'})
+                    st.rerun()
+                else:
+                    # 2. 数据库账号验证（兼容哈希与明文旧账号）
+                    users = load_users()
+                    if login_user in users:
+                        stored_pw = users[login_user]["password"]
+                        if stored_pw == hash_password(login_pass) or stored_pw == login_pass:
+                            if stored_pw == login_pass:
+                                try:
+                                    supabase.table('users').update({"password": hash_password(login_pass)}).eq('username', login_user).execute()
+                                except Exception:
+                                    pass
+                            st.session_state.update({'logged_in': True, 'username': login_user, 'role': users[login_user]["role"], 'admin_view': 'recognize'})
+                            
+                            msgs = load_messages()
+                            if msgs:
+                                latest_msg = msgs[0]
+                                read_msgs = users[login_user].get("read_messages", [])
+                                if latest_msg['time'] not in read_msgs:
+                                    st.session_state['new_notice'] = latest_msg['content']
+                                    update_user_read_msg(login_user, latest_msg['time'])
+                            st.rerun()
+                        else:
+                            st.error("账号或密码错误！请检查密码或重新注册。")
+                    else:
+                        st.error("账号或密码错误！请检查密码或重新注册。")
 
         with auth_tab2:
             reg_user = st.text_input("设置账号", key="reg_user").strip()
@@ -434,7 +430,6 @@ def render_recognition_ui():
                 
             for i, uf in enumerate(uploaded_files):
                 st.image(uf, caption=f"待识别图像 {i+1}", use_column_width=True)
-            # ⭐ 按钮文字已统一改为：开始识别
             btn_predict = st.button("开始识别", use_container_width=True)
         else:
             st.markdown('<div class="upload-info">👆 请上传一张或多张清晰的植物照片</div>', unsafe_allow_html=True)
@@ -574,7 +569,6 @@ if st.session_state['role'] == "admin" and st.session_state.get('admin_view') !=
                 df_hist.columns = ["使用用户", "识别时间", "识别结果", "置信度(%)", "GPS定位"]
                 st.dataframe(df_hist, use_container_width=True, hide_index=True)
                 
-                # 🌟 管理员可展开查看具体识别内容
                 st.markdown("---")
                 st.markdown("#### 🔍 查看具体识别内容（点击展开）")
                 for row in res_hist.data:
