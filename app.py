@@ -29,7 +29,6 @@ try:
 except NameError:
     BASE_DIR = os.getcwd()
 
-# 本地图片缓存目录
 UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
@@ -68,7 +67,6 @@ SIMILAR_PLANTS = {
 def hash_password(password): return hashlib.sha256(password.encode()).hexdigest()
 
 def load_users():
-    """从 Supabase 加载用户，并转为字典格式以兼容旧逻辑"""
     try:
         response = supabase.table('users').select('*').execute()
         users_dict = {}
@@ -91,12 +89,11 @@ def save_user(username, password, role):
             "read_messages": []
         }).execute()
         return True
-    except Exception as e:
+    except Exception:
         return False
 
 def update_user_read_msg(username, msg_time):
     try:
-        # 查出旧数据
         res = supabase.table('users').select('read_messages').eq('username', username).execute()
         if res.data:
             old_msgs = res.data[0].get('read_messages', [])
@@ -187,37 +184,40 @@ if not st.session_state['logged_in']:
             login_pass = st.text_input("密码", type="password", key="login_pass").strip()
             
             if st.button("登录", use_container_width=True):
-                is_special_login = False
-                role = "user"
-                
-                # 开发者最高权限硬编码兜底
-                if login_user == "user1" and login_pass == "123456":
-                    is_special_login, role = True, "user"
+                # 1. 最高优先级硬编码管理员/内置测试账号
+                if login_user == ADMIN_USER and login_pass == ADMIN_PASS:
+                    st.session_state.update({'logged_in': True, 'username': login_user, 'role': 'admin', 'admin_view': 'recognize'})
+                    st.rerun()
                 elif login_user == "expert1" and login_pass == "123456":
-                    is_special_login, role = True, "expert"
-                elif login_user == ADMIN_USER and login_pass == ADMIN_PASS:
-                    is_special_login, role = True, "admin"
-                
-                if is_special_login:
-                    st.session_state.update({'logged_in': True, 'username': login_user, 'role': role, 'admin_view': 'recognize'})
+                    st.session_state.update({'logged_in': True, 'username': login_user, 'role': 'expert', 'admin_view': 'recognize'})
+                    st.rerun()
+                elif login_user == "user1" and login_pass == "123456":
+                    st.session_state.update({'logged_in': True, 'username': login_user, 'role': 'user', 'admin_view': 'recognize'})
                     st.rerun()
                 else:
+                    # 2. 数据库账号验证（兼容哈希与明文旧账号）
                     users = load_users()
-                    if login_user in users and users[login_user]["password"] == hash_password(login_pass):
-                        st.session_state.update({'logged_in': True, 'username': login_user, 'role': users[login_user]["role"], 'admin_view': 'recognize'})
-                        
-                        # 检查未读公告
-                        msgs = load_messages()
-                        if msgs:
-                            latest_msg = msgs[0] # 已按时间倒序
-                            read_msgs = users[login_user].get("read_messages", [])
-                            # 用公告内容或时间戳做已读标记
-                            if latest_msg['time'] not in read_msgs:
-                                st.session_state['new_notice'] = latest_msg['content']
-                                update_user_read_msg(login_user, latest_msg['time'])
-                        
-                        st.rerun()
-                    else: 
+                    if login_user in users:
+                        stored_pw = users[login_user]["password"]
+                        if stored_pw == hash_password(login_pass) or stored_pw == login_pass:
+                            if stored_pw == login_pass:
+                                try:
+                                    supabase.table('users').update({"password": hash_password(login_pass)}).eq('username', login_user).execute()
+                                except Exception:
+                                    pass
+                            st.session_state.update({'logged_in': True, 'username': login_user, 'role': users[login_user]["role"], 'admin_view': 'recognize'})
+                            
+                            msgs = load_messages()
+                            if msgs:
+                                latest_msg = msgs[0]
+                                read_msgs = users[login_user].get("read_messages", [])
+                                if latest_msg['time'] not in read_msgs:
+                                    st.session_state['new_notice'] = latest_msg['content']
+                                    update_user_read_msg(login_user, latest_msg['time'])
+                            st.rerun()
+                        else:
+                            st.error("账号或密码错误！请检查密码或重新注册。")
+                    else:
                         st.error("账号或密码错误！请检查密码或重新注册。")
 
         with auth_tab2:
@@ -460,7 +460,6 @@ def render_recognition_ui():
                         safe_filename = f"{now_str}_{i}_{uf.name}"
                         saved_img_path = os.path.join(UPLOAD_DIR, safe_filename)
                         image.convert('RGB').save(saved_img_path)
-                        # 存入云端数据库
                         log_history(st.session_state['username'], predicted_class, confidence, saved_img_path, location_str)
 
                         level = plant_levels.get(predicted_class, "保护物种")
@@ -553,7 +552,6 @@ def render_recognition_ui():
                                 feedback_note = st.text_area("鉴别备注 / 错误原因说明（选填）：", key=f"note_{i}")
                                 submitted = st.form_submit_button("提交纠错反馈")
                                 if submitted:
-                                    # 存入云端数据库
                                     save_feedback(uf.name, predicted_class, correct_label, feedback_note)
                                     st.success("感谢反馈！数据已记录至云端数据库。")
 
@@ -566,10 +564,32 @@ if st.session_state['role'] == "admin" and st.session_state.get('admin_view') !=
             res_hist = supabase.table('history').select('*').order('timestamp', desc=True).execute()
             if res_hist.data:
                 df_hist = pd.DataFrame(res_hist.data)
-                # 重命名列适配前端
                 df_hist = df_hist[["username", "timestamp", "predicted_class", "confidence", "location"]]
                 df_hist.columns = ["使用用户", "识别时间", "识别结果", "置信度(%)", "GPS定位"]
                 st.dataframe(df_hist, use_container_width=True, hide_index=True)
+                
+                st.markdown("---")
+                st.markdown("#### 🔍 查看具体识别内容（点击展开）")
+                for row in res_hist.data:
+                    img_path = row.get("image_path", "")
+                    title = f"🕒 {row.get('timestamp', '')} | 👤 {row.get('username', '')} | 🌱 {row.get('predicted_class', '')} | 置信度: {row.get('confidence', 0):.2f}%"
+                    with st.expander(title):
+                        c1, c2 = st.columns([1, 1.2], gap="large")
+                        with c1:
+                            if img_path and os.path.exists(img_path):
+                                st.image(img_path, caption="识别图片", use_column_width=True)
+                            else:
+                                st.warning("本地图片已丢失或不在云端临时存储中。")
+                        with c2:
+                            st.markdown(f"""
+                                <div class="custom-card">
+                                    <h3 style="margin-top:0; color: {title_color};">🌱 {row.get('predicted_class', '')}</h3>
+                                    <p><b>使用用户：</b>{row.get('username', '')}</p>
+                                    <p><b>识别时间：</b>{row.get('timestamp', '')}</p>
+                                    <p><b>置信度：</b>{row.get('confidence', 0):.2f}%</p>
+                                    <p><b>GPS定位：</b>{row.get('location', '无GPS信息')}</p>
+                                </div>
+                            """, unsafe_allow_html=True)
             else:
                 st.info("暂无记录。")
         except Exception as e:
