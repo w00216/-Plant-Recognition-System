@@ -117,6 +117,22 @@ def save_message(msg):
     except Exception:
         return False
 
+def upload_image_to_storage(image_file, filename):
+    """上传图片到 Supabase Storage 并返回公网 URL"""
+    try:
+        image_file.seek(0)
+        file_bytes = image_file.read()
+        supabase.storage.from_("plant-images").upload(
+            path=filename,
+            file=file_bytes,
+            file_options={"content-type": "image/jpeg", "upsert": "true"}
+        )
+        public_url = supabase.storage.from_("plant-images").get_public_url(filename)
+        return public_url
+    except Exception as e:
+        print("上传 Storage 失败:", e)
+        return None
+
 def log_history(username, predicted_class, confidence, image_path, location):
     try:
         supabase.table('history').insert({
@@ -460,7 +476,10 @@ def render_recognition_ui():
                         safe_filename = f"{now_str}_{i}_{uf.name}"
                         saved_img_path = os.path.join(UPLOAD_DIR, safe_filename)
                         image.convert('RGB').save(saved_img_path)
-                        log_history(st.session_state['username'], predicted_class, confidence, saved_img_path, location_str)
+                        # ⭐ 上传到 Supabase Storage，获取公网 URL
+                        public_url = upload_image_to_storage(uf, safe_filename)
+                        history_img_path = public_url if public_url else saved_img_path
+                        log_history(st.session_state['username'], predicted_class, confidence, history_img_path, location_str)
 
                         level = plant_levels.get(predicted_class, "保护物种")
                         
@@ -576,7 +595,9 @@ if st.session_state['role'] == "admin" and st.session_state.get('admin_view') !=
                     with st.expander(title):
                         c1, c2 = st.columns([1, 1.2], gap="large")
                         with c1:
-                            if img_path and os.path.exists(img_path):
+                            if img_path and str(img_path).startswith("http"):
+                                st.image(img_path, caption="识别图片", use_column_width=True)
+                            elif img_path and os.path.exists(img_path):
                                 st.image(img_path, caption="识别图片", use_column_width=True)
                             else:
                                 st.warning("本地图片已丢失或不在云端临时存储中。")
